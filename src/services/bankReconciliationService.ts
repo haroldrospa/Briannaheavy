@@ -206,13 +206,29 @@ export const sanitizeAllStoredBankReconciliations = (): void => {
           }
         }
 
-        // Purgar valor de prueba dummy de 500,000 en Saldo Inicial
+        // Purgar valor de prueba dummy de 500,000 en Saldo Inicial y redondear precisión flotante
         if (parsed && parsed.openingBalance === 500000) {
           parsed.openingBalance = 0;
           if (typeof parsed.closingBalance === 'number' && parsed.closingBalance >= 500000) {
             parsed.closingBalance = parsed.closingBalance - 500000;
           }
           modified = true;
+        }
+
+        // Sanitizar cualquier distorsión de decimales flotantes (ej. -470497.57999999996 -> -470497.58)
+        if (parsed && typeof parsed.closingBalance === 'number') {
+          const roundedClose = Math.round(parsed.closingBalance * 100) / 100;
+          if (parsed.closingBalance !== roundedClose) {
+            parsed.closingBalance = roundedClose;
+            modified = true;
+          }
+        }
+        if (parsed && typeof parsed.openingBalance === 'number') {
+          const roundedOpen = Math.round(parsed.openingBalance * 100) / 100;
+          if (parsed.openingBalance !== roundedOpen) {
+            parsed.openingBalance = roundedOpen;
+            modified = true;
+          }
         }
 
         if (modified) {
@@ -912,7 +928,7 @@ export const exportReconciliationToExcel = (
     ['Saldo Inicial según Extracto', summary.statementOpeningBalance],
     ['(+) Depósitos registrados en libros no acreditados por el banco (En Tránsito)', summary.unreconciledBookIncome],
     ['(-) Cheques y pagos en libros no debitados por el banco (En Tránsito)', summary.unreconciledBookExpense],
-    ['Saldo Final según Extracto', summary.statementClosingBalance],
+    ['Balance de Corte según Extracto', summary.statementClosingBalance],
     ['Saldo según Libros Contables', summary.bookCalculatedBalance],
     ['Saldo Ajustado', summary.adjustedBookBalance],
     ['Diferencia de Cuadre', summary.difference],

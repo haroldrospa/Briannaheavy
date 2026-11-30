@@ -231,7 +231,7 @@ export default function ReconciliationReportModal({
 
             <div className="p-3.5 bg-gray-50 dark:bg-zinc-800/60 rounded-2xl border border-gray-200/80 dark:border-zinc-800">
               <span className="text-[10.5px] font-bold text-gray-500 dark:text-zinc-400 block mb-0.5">
-                Saldo Final Extracto
+                Balance de Corte (Extracto)
               </span>
               <p className="text-sm sm:text-base font-black font-mono text-gray-900 dark:text-white">
                 {formatMoney(summary.statementClosingBalance)}
@@ -341,7 +341,7 @@ export default function ReconciliationReportModal({
 
                   <div className="px-4 py-2.5 flex items-center justify-between bg-gray-100/40 dark:bg-zinc-800/40">
                     <span className="font-black text-gray-900 dark:text-white">
-                      (=) Saldo Final según Extracto del Banco
+                      (=) Balance de Corte según Extracto del Banco
                     </span>
                     <span className="font-black font-mono text-gray-900 dark:text-white">
                       {formatMoney(summary.statementClosingBalance)}

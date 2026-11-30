@@ -302,7 +302,7 @@ export default function ReconciliationHistoryView({
                   </div>
 
                   <div className="p-2.5 rounded-xl bg-gray-50/80 dark:bg-zinc-800/40 border border-gray-100 dark:border-zinc-800">
-                    <span className="text-[10px] text-gray-400 block mb-0.5">Saldo Extracto</span>
+                    <span className="text-[10px] text-gray-400 block mb-0.5">Balance de Corte</span>
                     <span className="font-mono font-bold text-gray-900 dark:text-white">
                       {formatMoney(settlement.summary.statementClosingBalance)}
                     </span>

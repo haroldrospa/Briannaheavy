@@ -266,6 +266,7 @@ export default function BankReconciliationTab({
       if (isDummy500k && effectiveCloseBal >= 500000) {
         effectiveCloseBal = Math.max(0, effectiveCloseBal - 500000 + effectiveOpenBal);
       }
+      effectiveCloseBal = Math.round(effectiveCloseBal * 100) / 100;
       setClosingBalance(effectiveCloseBal);
       const cleanLines = (saved.statementLines || [])
         .filter(l => {
@@ -309,6 +310,16 @@ export default function BankReconciliationTab({
       closingBalance
     );
   }, [periodBookTransactions, statementLines, reconciledBookTxIds, openingBalance, closingBalance]);
+
+  // Balance de corte sugerido / calculado automáticamente según Saldo Inicial + Ingresos - Egresos
+  const suggestedClosingBalance = useMemo(() => {
+    // Si no hay saldo inicial y no hay extracto cargado, no inventar saldo de corte
+    if (openingBalance === 0 && statementLines.length === 0) return 0;
+    const netMovement = statementLines.length > 0
+      ? summary.statementTotalCredits - summary.statementTotalDebits
+      : summary.bookTotalIncome - summary.bookTotalExpense;
+    return Math.round((openingBalance + netMovement) * 100) / 100;
+  }, [openingBalance, statementLines.length, summary.statementTotalCredits, summary.statementTotalDebits, summary.bookTotalIncome, summary.bookTotalExpense]);
 
   // Guardar automáticamente los cambios en localStorage
   const handleAutoSave = (
@@ -442,8 +453,8 @@ export default function BankReconciliationTab({
     // Calcular saldo de cierre congruente si no había saldo de cierre establecido
     const totalOut = combinedLines.filter(l => l.type === 'Egreso').reduce((s, l) => s + l.amount, 0);
     const totalIn = combinedLines.filter(l => l.type === 'Ingreso').reduce((s, l) => s + l.amount, 0);
-    const calculatedClosing = openingBalance + totalIn - totalOut;
-    const nextClosing = closingBalance === 0 ? calculatedClosing : closingBalance;
+    const calculatedClosing = Math.round((openingBalance + totalIn - totalOut) * 100) / 100;
+    const nextClosing = closingBalance === 0 ? calculatedClosing : Math.round(closingBalance * 100) / 100;
 
     setReconciledBookTxIds(nextReconciledBookIds);
     setStatementLines(combinedLines);
@@ -1077,8 +1088,8 @@ export default function BankReconciliationTab({
             {/* Parámetros de Selección y Saldos: Claros y Espaciosos */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 pt-1 text-xs">
               
-              {/* 1. Selector de Cuenta Bancaria (lg:col-span-4) */}
-              <div className="lg:col-span-4 bg-gray-50/80 dark:bg-zinc-800/40 p-3 rounded-xl border border-gray-200/70 dark:border-zinc-800">
+              {/* 1. Selector de Cuenta Bancaria (lg:col-span-3 xl:col-span-3) */}
+              <div className="lg:col-span-3 xl:col-span-3 bg-gray-50/80 dark:bg-zinc-800/40 p-3 rounded-xl border border-gray-200/70 dark:border-zinc-800">
                 <label className="text-[11px] font-bold text-gray-600 dark:text-zinc-400 flex items-center gap-1.5 mb-1.5 uppercase tracking-wide">
                   <BuildingLibraryIcon className="w-3.5 h-3.5 text-red-500" />
                   <span>1. Cuenta Bancaria</span>
@@ -1096,12 +1107,12 @@ export default function BankReconciliationTab({
                 </select>
               </div>
 
-              {/* 2. Selector de Período / Mes y Año (lg:col-span-4) */}
-              <div className="lg:col-span-4 bg-gray-50/80 dark:bg-zinc-800/40 p-3 rounded-xl border border-gray-200/70 dark:border-zinc-800">
+              {/* 2. Selector de Período / Mes y Año (lg:col-span-3 xl:col-span-3) */}
+              <div className="lg:col-span-3 xl:col-span-3 bg-gray-50/80 dark:bg-zinc-800/40 p-3 rounded-xl border border-gray-200/70 dark:border-zinc-800">
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="text-[11px] font-bold text-gray-600 dark:text-zinc-400 flex items-center gap-1.5 uppercase tracking-wide">
                     <CalendarDaysIcon className="w-3.5 h-3.5 text-blue-500" />
-                    <span>2. Mes y Año a Conciliar</span>
+                    <span>2. Mes y Año</span>
                   </label>
                   <button
                     type="button"
@@ -1128,7 +1139,7 @@ export default function BankReconciliationTab({
                   <select
                     value={currentMonth}
                     onChange={(e) => handleMonthChange(e.target.value)}
-                    className="flex-1 px-2.5 py-2 rounded-lg border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-gray-900 dark:text-white font-bold focus:border-red-500 outline-none text-xs shadow-2xs cursor-pointer"
+                    className="flex-1 px-2 py-2 rounded-lg border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-gray-900 dark:text-white font-bold focus:border-red-500 outline-none text-xs shadow-2xs cursor-pointer min-w-0"
                   >
                     {MONTHS.map(m => (
                       <option key={m.value} value={m.value}>
@@ -1141,7 +1152,7 @@ export default function BankReconciliationTab({
                   <select
                     value={currentYear}
                     onChange={(e) => handleYearChange(e.target.value)}
-                    className="w-20 px-2 py-2 rounded-lg border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-gray-900 dark:text-white font-bold focus:border-red-500 outline-none text-xs text-center shadow-2xs cursor-pointer shrink-0"
+                    className="w-[64px] px-1 py-2 rounded-lg border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-gray-900 dark:text-white font-bold focus:border-red-500 outline-none text-xs text-center shadow-2xs cursor-pointer shrink-0"
                   >
                     {availableYears.map(y => (
                       <option key={y} value={y.toString()}>
@@ -1161,10 +1172,10 @@ export default function BankReconciliationTab({
                 </div>
               </div>
 
-              {/* 3. Saldo Inicial del Extracto (lg:col-span-2) */}
-              <div className="lg:col-span-2 bg-gray-50/80 dark:bg-zinc-800/40 p-3 rounded-xl border border-gray-200/70 dark:border-zinc-800">
+              {/* 3. Saldo Inicial del Extracto (lg:col-span-3 xl:col-span-3) */}
+              <div className="lg:col-span-3 xl:col-span-3 bg-gray-50/80 dark:bg-zinc-800/40 p-3 rounded-xl border border-gray-200/70 dark:border-zinc-800">
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-[11px] font-bold text-gray-600 dark:text-zinc-400 uppercase tracking-wide truncate">
+                  <label className="text-[11px] font-bold text-gray-600 dark:text-zinc-400 uppercase tracking-wide whitespace-nowrap">
                     3. Saldo Inicial
                   </label>
                   {previousMonthClosingBalance !== null && (
@@ -1199,26 +1210,72 @@ export default function BankReconciliationTab({
                 </div>
               </div>
 
-              {/* 4. Saldo Final del Extracto (lg:col-span-2) */}
-              <div className="lg:col-span-2 bg-gray-50/80 dark:bg-zinc-800/40 p-3 rounded-xl border border-gray-200/70 dark:border-zinc-800">
-                <label className="text-[11px] font-bold text-gray-600 dark:text-zinc-400 block mb-1.5 uppercase tracking-wide truncate">
-                  4. Saldo Final Banco
-                </label>
+              {/* 4. Balance de Corte de la Conciliación (lg:col-span-3 xl:col-span-3) */}
+              <div className="lg:col-span-3 xl:col-span-3 bg-gray-50/80 dark:bg-zinc-800/40 p-3 rounded-xl border border-gray-200/70 dark:border-zinc-800">
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[11px] font-bold text-gray-600 dark:text-zinc-400 uppercase tracking-wide whitespace-nowrap" title="Balance de corte del extracto bancario">
+                    4. Balance de Corte
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const calculated = Math.round((openingBalance + summary.statementTotalCredits - summary.statementTotalDebits) * 100) / 100;
+                        const nextBal = statementLines.length > 0 ? calculated : Math.round(summary.bookCalculatedBalance * 100) / 100;
+                        setClosingBalance(nextBal);
+                        handleAutoSave(statementLines, reconciledBookTxIds, openingBalance, nextBal);
+                        showFeedback('info', `Balance de corte actualizado a RD$ ${nextBal.toLocaleString('es-DO', { minimumFractionDigits: 2 })}.`);
+                      }}
+                      className="text-[9px] text-blue-600 dark:text-blue-400 font-bold hover:underline cursor-pointer whitespace-nowrap"
+                      title="Calcular balance de corte automáticamente según movimientos conciliados"
+                    >
+                      ⚡ Auto
+                    </button>
+                    {closingBalance !== 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClosingBalance(0);
+                          handleAutoSave(statementLines, reconciledBookTxIds, openingBalance, 0);
+                        }}
+                        className="text-[9px] text-gray-400 hover:text-red-500 font-bold cursor-pointer"
+                        title="Limpiar balance"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                </div>
                 <div className="relative">
                   <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-[11px] font-mono font-bold">RD$</span>
                   <input
                     type="number"
                     step="0.01"
-                    value={closingBalance || ''}
+                    value={closingBalance !== 0 && closingBalance != null ? Number(closingBalance.toFixed(2)) : ''}
                     placeholder="0.00"
                     onChange={(e) => {
-                      const val = parseFloat(e.target.value) || 0;
+                      const val = e.target.value === '' ? 0 : Math.round((parseFloat(e.target.value) || 0) * 100) / 100;
                       setClosingBalance(val);
                       handleAutoSave(statementLines, reconciledBookTxIds, openingBalance, val);
                     }}
                     className="w-full pl-9 pr-2.5 py-2 rounded-lg border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-gray-900 dark:text-white font-mono font-bold text-xs focus:border-red-500 outline-none shadow-2xs"
                   />
                 </div>
+                {suggestedClosingBalance !== 0 && closingBalance !== suggestedClosingBalance && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setClosingBalance(suggestedClosingBalance);
+                      handleAutoSave(statementLines, reconciledBookTxIds, openingBalance, suggestedClosingBalance);
+                      showFeedback('success', `Balance de corte fijado a RD$ ${suggestedClosingBalance.toLocaleString('es-DO', { minimumFractionDigits: 2 })}`);
+                    }}
+                    className="mt-1.5 w-full text-[10px] text-blue-600 dark:text-blue-400 font-bold hover:underline flex items-center justify-between px-2 py-1 rounded-md bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/50 cursor-pointer transition-colors"
+                    title="Aplicar balance de corte calculado automáticamente"
+                  >
+                    <span>Corte: RD$ {suggestedClosingBalance.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</span>
+                    <span className="text-emerald-600 dark:text-emerald-400 font-black">✓ Aplicar</span>
+                  </button>
+                )}
               </div>
 
             </div>
@@ -1275,11 +1332,11 @@ export default function BankReconciliationTab({
           </p>
         </div>
 
-        {/* Saldo Extracto */}
+        {/* Saldo Extracto / Balance de Corte */}
         <div className="p-4 bg-white dark:bg-zinc-900 rounded-2xl border border-gray-200/80 dark:border-zinc-800 shadow-2xs">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-bold text-gray-500 dark:text-zinc-400 uppercase tracking-wider">
-              Extracto Banco
+              Balance de Corte (Banco)
             </span>
             <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 font-bold">
               {statementLines.length} filas
@@ -1289,7 +1346,7 @@ export default function BankReconciliationTab({
             RD$ {summary.statementClosingBalance.toLocaleString('es-DO', { minimumFractionDigits: 2 })}
           </p>
           <p className="text-[11px] text-gray-400 dark:text-zinc-500 mt-1">
-            Saldo final del extracto
+            Balance de corte de la conciliación
           </p>
         </div>
 
@@ -1972,7 +2029,7 @@ export default function BankReconciliationTab({
                 <td className="p-2 text-right font-black">RD$ {(activeSettlementReport ? activeSettlementReport.summary : summary).unreconciledBookExpense.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</td>
               </tr>
               <tr className="border-b border-gray-300 bg-gray-50">
-                <td className="p-2 font-black">Saldo Final según Extracto del Banco:</td>
+                <td className="p-2 font-black">Balance de Corte según Extracto del Banco:</td>
                 <td className="p-2 text-right font-black">RD$ {(activeSettlementReport ? activeSettlementReport.summary : summary).statementClosingBalance.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</td>
               </tr>
               <tr className="border-b border-gray-300 bg-gray-50">
