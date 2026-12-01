@@ -44,7 +44,7 @@ export default function Receipts() {
   const [amountWords, setAmountWords] = useState<string>('');
   const [concept, setConcept] = useState<string>('');
   const [signature, setSignature] = useState<string>('');
-  const [headerTag, setHeaderTag] = useState<string>('★ STAR Premium');
+  const [headerTag, setHeaderTag] = useState<string>('RECIBO');
   const [registerInCash, setRegisterInCash] = useState<boolean>(false);
   const [printCopies, setPrintCopies] = useState<'1' | '2'>('1');
 
@@ -99,7 +99,7 @@ export default function Receipts() {
       amountWords: amountWords || (num > 0 ? numeroALetras(num) : ''),
       concept: concept || '',
       signature: signature || '',
-      headerTag: headerTag || '★ STAR Premium',
+      headerTag: headerTag || 'RECIBO',
       registerInCash
     };
   }, [receiptNumber, date, recipientType, receivedFrom, amount, amountWords, concept, signature, headerTag, registerInCash]);
@@ -321,7 +321,7 @@ export default function Receipts() {
                     onChange={e => setHeaderTag(e.target.value)}
                     className="text-xs font-bold bg-zinc-100 dark:bg-zinc-800 rounded-lg px-2 py-1 border border-zinc-200 dark:border-zinc-700"
                   >
-                    <option value="★ STAR Premium">★ STAR Premium</option>
+                    <option value="RECIBO">Recibo</option>
                     <option value="★ Brianna Heavy">★ Brianna Heavy</option>
                   </select>
                 </div>
@@ -592,12 +592,13 @@ export default function Receipts() {
                         id: 'preview',
                         receiptNumber: currentDraftReceipt.receiptNumber || '0001',
                         date: currentDraftReceipt.date || '',
+                        recipientType: currentDraftReceipt.recipientType,
                         receivedFrom: currentDraftReceipt.receivedFrom || '',
                         amount: currentDraftReceipt.amount || 0,
                         amountWords: currentDraftReceipt.amountWords || '',
                         concept: currentDraftReceipt.concept || '',
                         signature: currentDraftReceipt.signature || '',
-                        headerTag: currentDraftReceipt.headerTag || '★ STAR Premium',
+                        headerTag: currentDraftReceipt.headerTag || 'RECIBO',
                         createdAt: new Date().toISOString()
                       };
                       triggerPrintWindow(rec);

@@ -49,7 +49,7 @@ export interface ReconciliationReportModalProps {
   onSaveToHistory?: (notes: string) => void;
   onSaveAndAdvanceToNextMonth?: (notes: string) => void;
   onExportExcel?: () => void;
-  onPrint?: () => void;
+  onPrint?: (notes?: string) => void;
 }
 
 export default function ReconciliationReportModal({
@@ -577,7 +577,7 @@ export default function ReconciliationReportModal({
             {onPrint && (
               <button
                 type="button"
-                onClick={onPrint}
+                onClick={() => onPrint(notes)}
                 className="inline-flex items-center gap-1.5 px-3 py-2 bg-white dark:bg-zinc-800 hover:bg-gray-100 dark:hover:bg-zinc-700 text-gray-700 dark:text-zinc-200 rounded-xl text-xs font-bold border border-gray-200 dark:border-zinc-700 transition-all cursor-pointer"
               >
                 <PrinterIcon className="w-3.5 h-3.5 text-gray-600" />

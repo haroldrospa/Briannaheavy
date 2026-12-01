@@ -66,18 +66,15 @@ export const ReceiptTicket = ({
           className="px-5 sm:px-7 py-3.5 flex items-center justify-between gap-3 text-white"
           style={{ backgroundColor: '#0f172a' }}
         >
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-red-600 flex items-center justify-center font-black text-white text-sm shadow-xs">
-              B
-            </div>
-            <div>
-              <h2 className="text-xs sm:text-sm font-black uppercase tracking-wider text-white leading-tight">
-                {receipt.headerTag ? receipt.headerTag.replace(/^★\s*/, '') : 'BRIANNA HEAVY EQUIPMENT'}
-              </h2>
-              <p className="text-[10px] text-zinc-300 tracking-wide font-medium">
-                {opSubtitle}
-              </p>
-            </div>
+          <div>
+            <h2 className="text-xs sm:text-sm font-black uppercase tracking-wider text-white leading-tight">
+              {receipt.headerTag && !/star\s*premium/i.test(receipt.headerTag)
+                ? receipt.headerTag.replace(/^★\s*/, '')
+                : 'RECIBO'}
+            </h2>
+            <p className="text-[10px] text-zinc-300 tracking-wide font-medium">
+              {opSubtitle}
+            </p>
           </div>
 
           <div className="text-right flex items-center gap-3">

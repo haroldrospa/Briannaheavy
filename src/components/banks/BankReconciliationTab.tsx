@@ -153,6 +153,7 @@ export default function BankReconciliationTab({
   const [subTab, setSubTab] = useState<'reconciler' | 'history'>('reconciler');
   const [isReportModalOpen, setIsReportModalOpen] = useState<boolean>(false);
   const [activeSettlementReport, setActiveSettlementReport] = useState<BankReconciliationSettlement | null>(null);
+  const [livePrintNotes, setLivePrintNotes] = useState<string>('');
 
   // Lista de cuadres históricos guardados
   const [settlementsHistory, setSettlementsHistory] = useState<BankReconciliationSettlement[]>(() => {
@@ -737,9 +738,100 @@ export default function BankReconciliationTab({
   };
 
   // 10. Imprimir Acta Oficial
-  const handlePrint = () => {
-    window.print();
+  const handlePrint = (notesOverride?: string) => {
+    if (typeof notesOverride === 'string') {
+      setLivePrintNotes(notesOverride);
+    }
+    setTimeout(() => {
+      window.print();
+    }, 100);
   };
+
+  const handlePrintLiveFromToolbar = () => {
+    setActiveSettlementReport(null);
+    setLivePrintNotes('');
+    setTimeout(() => {
+      window.print();
+    }, 100);
+  };
+
+  // Datos consolidados y ordenados para el Acta Oficial impresa (con todos los detalles)
+  const printData = useMemo(() => {
+    const settlement = activeSettlementReport;
+    const acc = settlement
+      ? bankAccounts.find(a => a.id === settlement.bankAccountId)
+      : selectedAccount;
+
+    const currentSummary = settlement ? settlement.summary : summary;
+    const rawBooks = settlement ? (settlement.bookTransactionsSnapshot || []) : periodBookTransactions;
+    const rawStmt = settlement ? (settlement.statementLinesSnapshot || []) : statementLines;
+    const recIds = settlement ? (settlement.reconciledBookTxIds || []) : reconciledBookTxIds;
+    const recSet = new Set(recIds);
+
+    const sortedStatementLines = [...rawStmt].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+    const sortedBookTxs = [...rawBooks].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+
+    const pendingBookTxs = sortedBookTxs.filter(tx => !recSet.has(tx.id));
+    const pendingStatementLines = sortedStatementLines.filter(l => l.status !== 'reconciled');
+
+    const reconciledBookCount = sortedBookTxs.filter(tx => recSet.has(tx.id)).length;
+    const reconciledStmtCount = sortedStatementLines.filter(l => l.status === 'reconciled').length;
+
+    const currency = settlement ? (settlement.currency || 'DOP') : (acc?.currency || 'DOP');
+    const currencyPrefix = currency === 'USD' ? 'US$' : 'RD$';
+    const formatMoney = (val: number) =>
+      `${currencyPrefix} ${Number(val || 0).toLocaleString('es-DO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+    const stmtTotalCredits = sortedStatementLines
+      .filter(l => l.type === 'Ingreso')
+      .reduce((accSum, l) => accSum + Number(l.amount || 0), 0);
+    const stmtTotalDebits = sortedStatementLines
+      .filter(l => l.type === 'Egreso')
+      .reduce((accSum, l) => accSum + Number(l.amount || 0), 0);
+
+    const bookTotalIncome = sortedBookTxs
+      .filter(tx => tx.type === 'Ingreso')
+      .reduce((accSum, tx) => accSum + Number(tx.amount || 0), 0);
+    const bookTotalExpense = sortedBookTxs
+      .filter(tx => tx.type === 'Egreso')
+      .reduce((accSum, tx) => accSum + Number(tx.amount || 0), 0);
+
+    return {
+      isHistorical: !!settlement,
+      settlementNumber: settlement?.settlementNumber,
+      createdAt: settlement?.createdAt,
+      createdBy: settlement?.createdBy || localStorage.getItem('brianna_user_name') || 'Harold Rosado',
+      period: settlement ? settlement.period : period,
+      bankAccountName: settlement ? settlement.bankAccountName : (acc?.bankName || 'N/A'),
+      bankAccountNumber: settlement ? (settlement.bankAccountNumber || 'N/A') : (acc?.accountNumber || 'N/A'),
+      currency,
+      holderName: acc?.holderName || 'BRIANNA HEAVY EQUIPMENT',
+      notes: settlement ? settlement.notes : (livePrintNotes.trim() || undefined),
+      summary: currentSummary,
+      statementLines: sortedStatementLines,
+      bookTransactions: sortedBookTxs,
+      reconciledBookSet: recSet,
+      pendingBookTxs,
+      pendingStatementLines,
+      reconciledBookCount,
+      reconciledStmtCount,
+      stmtTotalCredits,
+      stmtTotalDebits,
+      bookTotalIncome,
+      bookTotalExpense,
+      formatMoney
+    };
+  }, [
+    activeSettlementReport,
+    bankAccounts,
+    selectedAccount,
+    summary,
+    periodBookTransactions,
+    statementLines,
+    reconciledBookTxIds,
+    period,
+    livePrintNotes
+  ]);
 
   // Filtrado de listas para la vista de usuario con buscador integrado
   const visibleBookTransactions = useMemo(() => {
@@ -1065,7 +1157,7 @@ export default function BankReconciliationTab({
 
                   <button
                     type="button"
-                    onClick={handlePrint}
+                    onClick={handlePrintLiveFromToolbar}
                     className="p-2 text-gray-500 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-zinc-800 rounded-xl transition-colors cursor-pointer"
                     title="Imprimir Acta"
                   >
@@ -1977,77 +2069,316 @@ export default function BankReconciliationTab({
       />
 
       {/* 5. ACTA OFICIAL DE CONCILIACIÓN BANCARIA (VISIBLE ÚNICAMENTE AL IMPRIMIR) */}
-      <div className="hidden print:block font-sans text-black p-6 space-y-6">
+      <div className="hidden print:block printable-reconciliation-acta font-sans text-black space-y-5">
         {/* Cabecera Corporativa */}
-        <div className="flex items-center justify-between border-b-2 border-black pb-4">
+        <div className="flex items-start justify-between border-b-2 border-black pb-3">
           <div className="flex items-center gap-3">
             <img src={logo} alt="Brianna Heavy Equipment" className="h-12 w-auto" />
             <div>
-              <h1 className="text-xl font-black uppercase tracking-tight">BRIANNA HEAVY EQUIPMENT S.R.L.</h1>
-              <p className="text-xs font-bold text-gray-700">RNC: 132-91036-2 • Autopista Duarte KM 8#17 Sector La Penda, La Vega, Dom. Rep.</p>
-              <p className="text-xs font-black uppercase mt-1">Acta de Conciliación Bancaria Mensual</p>
+              <h1 className="text-lg font-black uppercase tracking-tight leading-tight">BRIANNA HEAVY EQUIPMENT S.R.L.</h1>
+              <p className="text-[10.5px] font-semibold text-gray-700">RNC: 132-91036-2 • Autopista Duarte KM 8#17 Sector La Penda, La Vega, Dom. Rep.</p>
+              <p className="text-xs font-black uppercase mt-0.5 tracking-wide">Acta de Conciliación Bancaria Mensual</p>
             </div>
           </div>
-          <div className="text-right text-xs">
-            <p><span className="font-bold">Fecha de Emisión:</span> {activeSettlementReport ? new Date(activeSettlementReport.createdAt).toLocaleDateString('es-DO') : new Date().toLocaleDateString('es-DO')}</p>
-            <p><span className="font-bold">Período Auditado:</span> {activeSettlementReport ? activeSettlementReport.period : period}</p>
-            {activeSettlementReport?.settlementNumber && (
-              <p><span className="font-bold">No. de Cuadre:</span> {activeSettlementReport.settlementNumber}</p>
+          <div className="text-right text-[11px] leading-snug">
+            <p><span className="font-bold">Fecha de Emisión:</span> {printData.createdAt ? new Date(printData.createdAt).toLocaleDateString('es-DO') : new Date().toLocaleDateString('es-DO')}</p>
+            <p><span className="font-bold">Período Auditado:</span> {printData.period}</p>
+            {printData.settlementNumber && (
+              <p><span className="font-bold">No. de Cuadre:</span> {printData.settlementNumber}</p>
             )}
+            <p className="mt-1">
+              <span className={`inline-block px-2 py-0.5 text-[10px] font-black uppercase border rounded ${
+                printData.summary.isBalanced
+                  ? 'border-emerald-700 text-emerald-900 bg-emerald-50'
+                  : 'border-red-700 text-red-900 bg-red-50'
+              }`}>
+                {printData.summary.isBalanced ? 'Estado: Cuadrado' : 'Estado: Con Descuadre'}
+              </span>
+            </p>
           </div>
         </div>
 
-        {/* Datos de la Cuenta */}
-        <div className="grid grid-cols-2 gap-4 p-3 bg-gray-100 border border-gray-300 rounded text-xs">
-          <div>
-            <p><span className="font-bold">Entidad Bancaria:</span> {activeSettlementReport ? activeSettlementReport.bankAccountName : (selectedAccount?.bankName || 'N/A')}</p>
-            <p><span className="font-bold">Número de Cuenta:</span> {activeSettlementReport ? (activeSettlementReport.bankAccountNumber || 'N/A') : (selectedAccount?.accountNumber || 'N/A')}</p>
+        {/* Datos de la Cuenta y Resumen de Conteos */}
+        <div className="grid grid-cols-2 gap-4 p-3 bg-gray-100 border border-gray-300 rounded text-[11px] leading-snug">
+          <div className="space-y-0.5">
+            <p><span className="font-bold">Entidad Bancaria:</span> {printData.bankAccountName}</p>
+            <p><span className="font-bold">Número de Cuenta:</span> {printData.bankAccountNumber}</p>
+            <p><span className="font-bold">Mov. Extracto Bancario:</span> {printData.statementLines.length} ({printData.reconciledStmtCount} conciliados • {printData.pendingStatementLines.length} pendientes)</p>
           </div>
-          <div>
-            <p><span className="font-bold">Moneda:</span> {activeSettlementReport ? (activeSettlementReport.currency || 'DOP') : (selectedAccount?.currency || 'DOP')}</p>
-            <p><span className="font-bold">Titular:</span> {selectedAccount?.holderName || 'Brianna Heavy Equipment'}</p>
+          <div className="space-y-0.5">
+            <p><span className="font-bold">Moneda:</span> {printData.currency}</p>
+            <p><span className="font-bold">Titular:</span> {printData.holderName}</p>
+            <p><span className="font-bold">Mov. Libros del Sistema:</span> {printData.bookTransactions.length} ({printData.reconciledBookCount} conciliados • {printData.pendingBookTxs.length} en tránsito)</p>
           </div>
         </div>
 
-        {/* Tabla Cuadre Contable */}
-        <div className="space-y-2">
-          <h2 className="text-sm font-black uppercase border-b border-black pb-1">
-            Resumen y Estado de Cuadre
+        {/* Sección 1: Tabla Cuadre Contable */}
+        <div className="space-y-1.5 avoid-break">
+          <h2 className="text-xs font-black uppercase border-b border-black pb-1 tracking-wide">
+            1. Resumen y Estado de Cuadre
           </h2>
-          <table className="w-full text-xs border border-gray-400">
+          <table className="w-full text-[11px] border border-gray-400">
             <tbody>
               <tr className="border-b border-gray-300">
-                <td className="p-2 font-bold">Saldo Inicial según Extracto Bancario:</td>
-                <td className="p-2 text-right font-black">RD$ {(activeSettlementReport ? activeSettlementReport.summary : summary).statementOpeningBalance.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</td>
+                <td className="px-2.5 py-1.5 font-bold">Saldo Inicial según Extracto Bancario:</td>
+                <td className="px-2.5 py-1.5 text-right font-mono font-black">{printData.formatMoney(printData.summary.statementOpeningBalance)}</td>
               </tr>
               <tr className="border-b border-gray-300">
-                <td className="p-2 font-bold">(+) Depósitos en Tránsito (Registrados en libros no en banco):</td>
-                <td className="p-2 text-right font-black">RD$ {(activeSettlementReport ? activeSettlementReport.summary : summary).unreconciledBookIncome.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</td>
+                <td className="px-2.5 py-1.5 font-medium text-gray-800">(+) Total Créditos / Ingresos en Extracto ({printData.statementLines.filter(l => l.type === 'Ingreso').length}):</td>
+                <td className="px-2.5 py-1.5 text-right font-mono font-bold">+{printData.formatMoney(printData.stmtTotalCredits)}</td>
               </tr>
               <tr className="border-b border-gray-300">
-                <td className="p-2 font-bold">(-) Pagos / Cheques en Tránsito (Registrados en libros no cobrados):</td>
-                <td className="p-2 text-right font-black">RD$ {(activeSettlementReport ? activeSettlementReport.summary : summary).unreconciledBookExpense.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</td>
+                <td className="px-2.5 py-1.5 font-medium text-gray-800">(-) Total Débitos / Egresos en Extracto ({printData.statementLines.filter(l => l.type === 'Egreso').length}):</td>
+                <td className="px-2.5 py-1.5 text-right font-mono font-bold">-{printData.formatMoney(printData.stmtTotalDebits)}</td>
               </tr>
               <tr className="border-b border-gray-300 bg-gray-50">
-                <td className="p-2 font-black">Balance de Corte según Extracto del Banco:</td>
-                <td className="p-2 text-right font-black">RD$ {(activeSettlementReport ? activeSettlementReport.summary : summary).statementClosingBalance.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</td>
+                <td className="px-2.5 py-1.5 font-black">Balance de Corte según Extracto del Banco:</td>
+                <td className="px-2.5 py-1.5 text-right font-mono font-black">{printData.formatMoney(printData.summary.statementClosingBalance)}</td>
+              </tr>
+              <tr className="border-b border-gray-300">
+                <td className="px-2.5 py-1.5 font-bold">(+) Depósitos en Tránsito (Registrados en libros, no en banco):</td>
+                <td className="px-2.5 py-1.5 text-right font-mono font-black">{printData.formatMoney(printData.summary.unreconciledBookIncome)}</td>
+              </tr>
+              <tr className="border-b border-gray-300">
+                <td className="px-2.5 py-1.5 font-bold">(-) Pagos / Cheques en Tránsito (Registrados en libros, no cobrados):</td>
+                <td className="px-2.5 py-1.5 text-right font-mono font-black">{printData.formatMoney(printData.summary.unreconciledBookExpense)}</td>
               </tr>
               <tr className="border-b border-gray-300 bg-gray-50">
-                <td className="p-2 font-black">Saldo según Libros del Sistema:</td>
-                <td className="p-2 text-right font-black">RD$ {(activeSettlementReport ? activeSettlementReport.summary : summary).bookCalculatedBalance.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</td>
+                <td className="px-2.5 py-1.5 font-black">(=) Saldo Ajustado Contable:</td>
+                <td className="px-2.5 py-1.5 text-right font-mono font-black">{printData.formatMoney(printData.summary.adjustedBookBalance)}</td>
               </tr>
-              <tr className="border-b-2 border-black font-black bg-gray-100">
-                <td className="p-2 uppercase">Diferencia de Conciliación:</td>
-                <td className="p-2 text-right">RD$ {(activeSettlementReport ? activeSettlementReport.summary : summary).difference.toLocaleString('es-DO', { minimumFractionDigits: 2 })}</td>
+              <tr className="border-b border-gray-300 bg-gray-50">
+                <td className="px-2.5 py-1.5 font-black">Saldo según Libros del Sistema:</td>
+                <td className="px-2.5 py-1.5 text-right font-mono font-black">{printData.formatMoney(printData.summary.bookCalculatedBalance)}</td>
+              </tr>
+              <tr className="border-t-2 border-black font-black bg-gray-100">
+                <td className="px-2.5 py-2 uppercase">Diferencia de Conciliación:</td>
+                <td className="px-2.5 py-2 text-right font-mono">
+                  {printData.formatMoney(printData.summary.difference)}
+                  {printData.summary.isBalanced ? ' (CUADRADO)' : ''}
+                </td>
               </tr>
             </tbody>
           </table>
         </div>
 
+        {/* Sección 2: Partidas en Tránsito / Pendientes (solo si existen) */}
+        {(printData.pendingBookTxs.length > 0 || printData.pendingStatementLines.length > 0) && (
+          <div className="space-y-3">
+            <h2 className="text-xs font-black uppercase border-b border-black pb-1 tracking-wide">
+              2. Partidas en Tránsito y Movimientos Pendientes ({printData.pendingBookTxs.length + printData.pendingStatementLines.length})
+            </h2>
+
+            {printData.pendingBookTxs.length > 0 && (
+              <div className="space-y-1">
+                <h3 className="text-[10.5px] font-bold uppercase text-gray-800">
+                  En Libros no reflejados en Banco — En Tránsito ({printData.pendingBookTxs.length})
+                </h3>
+                <table className="w-full text-[10px] border border-gray-400">
+                  <thead className="bg-gray-100 border-b border-gray-400 uppercase text-[9.5px]">
+                    <tr>
+                      <th className="px-2 py-1 text-left w-20">Fecha</th>
+                      <th className="px-2 py-1 text-left">Concepto / Detalle</th>
+                      <th className="px-2 py-1 text-left w-28">Referencia</th>
+                      <th className="px-2 py-1 text-center w-16">Tipo</th>
+                      <th className="px-2 py-1 text-right w-28">Monto</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {printData.pendingBookTxs.map((tx) => (
+                      <tr key={tx.id} className="border-b border-gray-200">
+                        <td className="px-2 py-1 font-mono whitespace-nowrap">{formatDisplayDate(tx.date) || '—'}</td>
+                        <td className="px-2 py-1 font-medium">{sanitizeBankText(tx.concept)}</td>
+                        <td className="px-2 py-1 font-mono">{tx.reference ? sanitizeBankText(tx.reference) : '—'}</td>
+                        <td className="px-2 py-1 text-center font-bold">{tx.type}</td>
+                        <td className="px-2 py-1 text-right font-mono font-bold whitespace-nowrap">
+                          {tx.type === 'Egreso' ? '-' : '+'}{printData.formatMoney(Number(tx.amount || 0))}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {printData.pendingStatementLines.length > 0 && (
+              <div className="space-y-1">
+                <h3 className="text-[10.5px] font-bold uppercase text-gray-800">
+                  En Extracto Bancario no registrados en Libros ({printData.pendingStatementLines.length})
+                </h3>
+                <table className="w-full text-[10px] border border-gray-400">
+                  <thead className="bg-gray-100 border-b border-gray-400 uppercase text-[9.5px]">
+                    <tr>
+                      <th className="px-2 py-1 text-left w-20">Fecha</th>
+                      <th className="px-2 py-1 text-left">Concepto / Descripción Bancaria</th>
+                      <th className="px-2 py-1 text-left w-28">Referencia</th>
+                      <th className="px-2 py-1 text-center w-16">Tipo</th>
+                      <th className="px-2 py-1 text-right w-28">Monto</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {printData.pendingStatementLines.map((line) => (
+                      <tr key={line.id} className="border-b border-gray-200">
+                        <td className="px-2 py-1 font-mono whitespace-nowrap">{formatDisplayDate(line.date) || '—'}</td>
+                        <td className="px-2 py-1 font-medium">{sanitizeBankText(line.concept)}</td>
+                        <td className="px-2 py-1 font-mono">{line.reference ? sanitizeBankText(line.reference) : '—'}</td>
+                        <td className="px-2 py-1 text-center font-bold">{line.type}</td>
+                        <td className="px-2 py-1 text-right font-mono font-bold whitespace-nowrap">
+                          {line.type === 'Egreso' ? '-' : '+'}{printData.formatMoney(Number(line.amount || 0))}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Sección 3: Detalle Completo de Movimientos del Extracto Bancario */}
+        <div className="space-y-1.5">
+          <div className="flex items-baseline justify-between border-b border-black pb-1">
+            <h2 className="text-xs font-black uppercase tracking-wide">
+              {printData.pendingBookTxs.length > 0 || printData.pendingStatementLines.length > 0 ? '3.' : '2.'} Detalle de Movimientos del Extracto Bancario
+            </h2>
+            <span className="text-[10px] font-bold text-gray-700">
+              {printData.statementLines.length} movimientos
+            </span>
+          </div>
+
+          {printData.statementLines.length === 0 ? (
+            <p className="text-[10.5px] text-gray-600 italic border border-gray-300 p-2.5 rounded">
+              No se cargaron movimientos en el extracto bancario para este período.
+            </p>
+          ) : (
+            <table className="w-full text-[10px] border border-gray-400">
+              <thead className="bg-gray-100 border-b border-gray-400 uppercase text-[9.5px]">
+                <tr>
+                  <th className="px-1.5 py-1.5 text-center w-7 border-r border-gray-300">#</th>
+                  <th className="px-2 py-1.5 text-left w-20 border-r border-gray-300">Fecha</th>
+                  <th className="px-2 py-1.5 text-left border-r border-gray-300">Concepto / Descripción</th>
+                  <th className="px-2 py-1.5 text-left w-24 border-r border-gray-300">Referencia</th>
+                  <th className="px-1.5 py-1.5 text-center w-20 border-r border-gray-300">Estado</th>
+                  <th className="px-2 py-1.5 text-right w-24 border-r border-gray-300">Débito (-)</th>
+                  <th className="px-2 py-1.5 text-right w-24">Crédito (+)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {printData.statementLines.map((line, idx) => (
+                  <tr key={line.id} className={`border-b border-gray-200 ${idx % 2 === 1 ? 'bg-gray-50/60' : ''}`}>
+                    <td className="px-1.5 py-1 text-center font-mono text-gray-600 border-r border-gray-200">{idx + 1}</td>
+                    <td className="px-2 py-1 font-mono whitespace-nowrap border-r border-gray-200">{formatDisplayDate(line.date) || '—'}</td>
+                    <td className="px-2 py-1 font-medium border-r border-gray-200 break-words">{sanitizeBankText(line.concept)}</td>
+                    <td className="px-2 py-1 font-mono text-[9.5px] border-r border-gray-200 break-all">{line.reference ? sanitizeBankText(line.reference) : '—'}</td>
+                    <td className="px-1.5 py-1 text-center text-[9.5px] font-bold border-r border-gray-200">
+                      {line.status === 'reconciled' ? 'Conciliado' : 'Pendiente'}
+                    </td>
+                    <td className="px-2 py-1 text-right font-mono whitespace-nowrap border-r border-gray-200">
+                      {line.type === 'Egreso' ? printData.formatMoney(line.amount) : '—'}
+                    </td>
+                    <td className="px-2 py-1 text-right font-mono whitespace-nowrap">
+                      {line.type === 'Ingreso' ? printData.formatMoney(line.amount) : '—'}
+                    </td>
+                  </tr>
+                ))}
+                <tr className="border-t-2 border-black bg-gray-100 font-black">
+                  <td colSpan={5} className="px-2 py-1.5 text-right uppercase border-r border-gray-300">
+                    Totales del Extracto Bancario ({printData.statementLines.length} movs.):
+                  </td>
+                  <td className="px-2 py-1.5 text-right font-mono whitespace-nowrap border-r border-gray-300">
+                    {printData.formatMoney(printData.stmtTotalDebits)}
+                  </td>
+                  <td className="px-2 py-1.5 text-right font-mono whitespace-nowrap">
+                    {printData.formatMoney(printData.stmtTotalCredits)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {/* Sección 4: Detalle Completo de Movimientos en Libros del Sistema */}
+        <div className="space-y-1.5">
+          <div className="flex items-baseline justify-between border-b border-black pb-1">
+            <h2 className="text-xs font-black uppercase tracking-wide">
+              {printData.pendingBookTxs.length > 0 || printData.pendingStatementLines.length > 0 ? '4.' : '3.'} Detalle de Movimientos en Libros del Sistema
+            </h2>
+            <span className="text-[10px] font-bold text-gray-700">
+              {printData.bookTransactions.length} transacciones
+            </span>
+          </div>
+
+          {printData.bookTransactions.length === 0 ? (
+            <p className="text-[10.5px] text-gray-600 italic border border-gray-300 p-2.5 rounded">
+              No se registraron movimientos en libros para esta cuenta y período.
+            </p>
+          ) : (
+            <table className="w-full text-[10px] border border-gray-400">
+              <thead className="bg-gray-100 border-b border-gray-400 uppercase text-[9.5px]">
+                <tr>
+                  <th className="px-1.5 py-1.5 text-center w-7 border-r border-gray-300">#</th>
+                  <th className="px-2 py-1.5 text-left w-20 border-r border-gray-300">Fecha</th>
+                  <th className="px-2 py-1.5 text-left border-r border-gray-300">Concepto / Detalle</th>
+                  <th className="px-2 py-1.5 text-left w-24 border-r border-gray-300">Referencia</th>
+                  <th className="px-1.5 py-1.5 text-center w-20 border-r border-gray-300">Estado</th>
+                  <th className="px-2 py-1.5 text-right w-24 border-r border-gray-300">Egreso (-)</th>
+                  <th className="px-2 py-1.5 text-right w-24">Ingreso (+)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {printData.bookTransactions.map((tx, idx) => {
+                  const isRec = printData.reconciledBookSet.has(tx.id);
+                  return (
+                    <tr key={tx.id} className={`border-b border-gray-200 ${idx % 2 === 1 ? 'bg-gray-50/60' : ''}`}>
+                      <td className="px-1.5 py-1 text-center font-mono text-gray-600 border-r border-gray-200">{idx + 1}</td>
+                      <td className="px-2 py-1 font-mono whitespace-nowrap border-r border-gray-200">{formatDisplayDate(tx.date) || '—'}</td>
+                      <td className="px-2 py-1 font-medium border-r border-gray-200 break-words">
+                        <span>{sanitizeBankText(tx.concept)}</span>
+                        {tx.category && (
+                          <span className="block text-[8.5px] text-gray-600">{tx.category}</span>
+                        )}
+                      </td>
+                      <td className="px-2 py-1 font-mono text-[9.5px] border-r border-gray-200 break-all">{tx.reference ? sanitizeBankText(tx.reference) : '—'}</td>
+                      <td className="px-1.5 py-1 text-center text-[9.5px] font-bold border-r border-gray-200">
+                        {isRec ? 'Conciliado' : 'En Tránsito'}
+                      </td>
+                      <td className="px-2 py-1 text-right font-mono whitespace-nowrap border-r border-gray-200">
+                        {tx.type === 'Egreso' ? printData.formatMoney(Number(tx.amount || 0)) : '—'}
+                      </td>
+                      <td className="px-2 py-1 text-right font-mono whitespace-nowrap">
+                        {tx.type === 'Ingreso' ? printData.formatMoney(Number(tx.amount || 0)) : '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
+                <tr className="border-t-2 border-black bg-gray-100 font-black">
+                  <td colSpan={5} className="px-2 py-1.5 text-right uppercase border-r border-gray-300">
+                    Totales en Libros ({printData.bookTransactions.length} txs):
+                  </td>
+                  <td className="px-2 py-1.5 text-right font-mono whitespace-nowrap border-r border-gray-300">
+                    {printData.formatMoney(printData.bookTotalExpense)}
+                  </td>
+                  <td className="px-2 py-1.5 text-right font-mono whitespace-nowrap">
+                    {printData.formatMoney(printData.bookTotalIncome)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {/* Observaciones de Auditoría (si existen) */}
+        {printData.notes && (
+          <div className="p-2.5 border border-gray-400 rounded bg-gray-50 text-[10.5px] avoid-break">
+            <p className="font-black uppercase text-[10px] mb-1">Observaciones de Auditoría:</p>
+            <p className="whitespace-pre-wrap text-gray-800">{printData.notes}</p>
+          </div>
+        )}
+
         {/* Firmas de Responsabilidad */}
-        <div className="grid grid-cols-3 gap-8 pt-16 text-center text-xs">
+        <div className="grid grid-cols-3 gap-8 pt-14 text-center text-xs avoid-break">
           <div className="border-t border-black pt-2">
-            <p className="font-bold">{activeSettlementReport?.createdBy || localStorage.getItem('brianna_user_name') || 'Harold Rosado'}</p>
+            <p className="font-bold">{printData.createdBy}</p>
             <p className="text-[10px] text-gray-600">Elaborado por (Tesorería)</p>
           </div>
           <div className="border-t border-black pt-2">
