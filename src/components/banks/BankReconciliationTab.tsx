@@ -212,14 +212,40 @@ export default function BankReconciliationTab({
     }
   }, [bankAccounts, selectedAccountId]);
 
+  // Opción para arrastrar partidas no conciliadas de meses anteriores (solo recomendado si el mes anterior fue cerrado)
+  const [includePriorCarryover, setIncludePriorCarryover] = useState<boolean>(false);
+
   // Saldo de cierre del mes anterior (para continuidad de la secuencia mensual)
   const previousMonthClosingBalance = useMemo(() => {
     if (!selectedAccount?.id || !period) return null;
     return getPreviousClosingBalance(selectedAccount.id, period);
   }, [selectedAccount?.id, period, settlementsHistory]);
 
+  // Activar arrastre automáticamente solo si existe un cuadre cerrado previo para esta cuenta
+  useEffect(() => {
+    if (!selectedAccount?.id || !period) return;
+    const hasPriorSettlement = settlementsHistory.some(
+      s => s.bankAccountId === selectedAccount.id && s.period < period
+    );
+    setIncludePriorCarryover(hasPriorSettlement);
+  }, [selectedAccount?.id, period, settlementsHistory]);
+
+  // Cantidad de partidas de meses anteriores no conciliadas (para mostrar al usuario si están ocultas)
+  const priorCarryoverCount = useMemo(() => {
+    if (!selectedAccount) return 0;
+    const priorReconciledSet = getAllPriorReconciledBookTxIds(selectedAccount.id, period);
+    return transactions.filter(tx => {
+      const matchesId = tx.bank_account_id === selectedAccount.id;
+      const matchesName = tx.bank_account_name.toLowerCase().includes(selectedAccount.bankName.toLowerCase());
+      if (!matchesId && !matchesName) return false;
+      if (!tx.date) return false;
+      const txMonth = tx.date.slice(0, 7);
+      return txMonth < period && !priorReconciledSet.has(tx.id);
+    }).length;
+  }, [transactions, selectedAccount?.id, period, settlementsHistory.length]);
+
   // Transacciones de libros filtradas para la cuenta y el período:
-  // Incluye las transacciones del mes actual + partidas en tránsito de meses anteriores no conciliadas!
+  // Incluye las transacciones del mes actual y, si el usuario lo habilita (o tiene cierre previo), partidas arrastradas de meses anteriores
   const periodBookTransactions = useMemo(() => {
     if (!selectedAccount) return [];
 
@@ -238,14 +264,15 @@ export default function BankReconciliationTab({
       // No incluir transacciones de meses futuros
       if (txMonth > period) return false;
 
-      // Si es de un mes anterior pero ya fue conciliada en ese período anterior, no se incluye
-      if (txMonth < period && priorReconciledSet.has(tx.id)) {
-        return false;
+      // Partidas de meses anteriores
+      if (txMonth < period) {
+        if (!includePriorCarryover) return false;
+        if (priorReconciledSet.has(tx.id)) return false;
       }
 
       return true;
     });
-  }, [transactions, selectedAccount?.id, period, settlementsHistory.length]);
+  }, [transactions, selectedAccount?.id, period, settlementsHistory.length, includePriorCarryover]);
 
   // Cargar estado de conciliación guardado al cambiar cuenta o período
   useEffect(() => {
@@ -1565,6 +1592,26 @@ export default function BankReconciliationTab({
               </button>
             )}
           </div>
+
+          {/* Control opcional para incluir/excluir movimientos arrastrados de meses anteriores */}
+          {priorCarryoverCount > 0 && (
+            <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border border-amber-200/70 dark:border-amber-900/40 bg-amber-50/50 dark:bg-amber-950/20 text-[11px] cursor-pointer select-none">
+              <div className="flex items-center gap-2 min-w-0">
+                <input
+                  type="checkbox"
+                  checked={includePriorCarryover}
+                  onChange={(e) => setIncludePriorCarryover(e.target.checked)}
+                  className="rounded border-amber-400 text-amber-600 focus:ring-amber-500 cursor-pointer"
+                />
+                <span className="font-semibold text-amber-900 dark:text-amber-300 truncate">
+                  Incluir {priorCarryoverCount} mov. arrastrados de meses anteriores
+                </span>
+              </div>
+              <span className="text-[10px] font-bold text-amber-700 dark:text-amber-400 shrink-0">
+                {includePriorCarryover ? 'Activos' : 'Ocultos'}
+              </span>
+            </label>
+          )}
 
           {/* Opción Seleccionar Todo en Libros y Botón para Subir a Conciliación */}
           {visibleBookTransactions.length > 0 && (

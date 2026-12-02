@@ -98,19 +98,19 @@ export const fetchCashMovements = async (forceRefresh = false): Promise<CashMove
           .from('cash_movements')
           .select('*')
           .order('created_at', { ascending: false })
-          .limit(200);
+          .limit(2000);
 
         if (!error && data) {
           const supabaseList: CashMovement[] = (data as any[]).map(row => {
             const rawReason = String(row.reason || row.concept || (row.type === 'Ingreso' ? 'Ingreso de Fondos' : 'Egreso / Gasto'));
             const isCard = rawReason.toLowerCase().includes('tarjeta');
-            const bankMatch = rawReason.match(/\(Banco:\s*([^)]+)\)/i);
+            const bankMatch = rawReason.match(/\(Banco:\s*((?:[^()]|\([^)]*\))+)\)/i);
             const refMatch = rawReason.match(/\[Ref:\s*([^\]]+)\]/i);
             const regMatch = rawReason.match(/\[(Caja[^\]]+)\]/i);
             const cleanConcept = rawReason
               .replace(/\[Tarjeta[^\]]*\]/gi, '')
               .replace(/\(Tarjeta[^)]*\)/gi, '')
-              .replace(/\(Banco:\s*([^)]+)\)/i, '')
+              .replace(/\(Banco:\s*(?:[^()]|\([^)]*\))+\)/i, '')
               .replace(/\[Ref:\s*([^\]]+)\]/i, '')
               .replace(/\[(Caja[^\]]+)\]/i, '')
               .trim();
@@ -130,23 +130,35 @@ export const fetchCashMovements = async (forceRefresh = false): Promise<CashMove
             };
           });
 
-          // FUSIONAR con los movimientos locales para NUNCA perder movimientos creados localmente
+          // FUSIONAR con los movimientos locales:
+          // - Supabase es fuente de verdad para registros con UUID ya sincronizados (si un UUID fue eliminado en Supabase, no resucitarlo)
+          // - Mantener registros locales sin sincronizar (IDs no-UUID como mov-... o local-...)
+          const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
           const deletedIds = getDeletedMovementIds();
           const localList = getLocalStorageMovements().filter(m => !isMovementDeleted(m?.id, deletedIds));
           const map = new Map<string, CashMovement>();
 
-          // Primero los remotos (excluyendo los eliminados)
+          // Primero los remotos (excluyendo los eliminados localmente)
           supabaseList.forEach(m => {
             if (m?.id && !isMovementDeleted(String(m.id), deletedIds)) {
               map.set(String(m.id), m);
             }
           });
 
-          // Luego los locales (los locales no sincronizados o recientes tienen prioridad)
+          // Luego fusionar locales: conservar metadatos locales si existe en Supabase, o conservar si es local no-UUID
           localList.forEach(m => {
-            if (m?.id && !isMovementDeleted(String(m.id), deletedIds)) {
-              const ex = map.get(String(m.id));
-              map.set(String(m.id), { ...ex, ...m });
+            const idStr = String(m?.id || '');
+            if (!idStr || isMovementDeleted(idStr, deletedIds)) return;
+            const ex = map.get(idStr);
+            if (ex) {
+              map.set(idStr, {
+                ...ex,
+                bank_account_id: ex.bank_account_id || m.bank_account_id,
+                bank_account_name: ex.bank_account_name || m.bank_account_name,
+              });
+            } else if (!isUuid.test(idStr)) {
+              // Solo mantener movimientos creados localmente que aún no tienen UUID en Supabase
+              map.set(idStr, m);
             }
           });
 

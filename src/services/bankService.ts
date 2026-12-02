@@ -120,17 +120,16 @@ export const fetchAllBankTransactions = async (): Promise<BankTransaction[]> => 
     fetchInvoices().catch(() => [] as Invoice[])
   ]);
 
-  // 3. Fusionar movimientos locales y remotos para no perder ninguna transferencia
+  // 3. Usar movimientos actualizados (fetchCashMovements ya fusiona Supabase + locales no sincronizados sin resucitar eliminados)
   const movementsMap = new Map<string, CashMovement>();
-  (localMovements || []).forEach(m => { if (m?.id) movementsMap.set(m.id, m); });
-  (remoteMovements || []).forEach(m => { 
+  const effectiveMovements = (remoteMovements && remoteMovements.length > 0) ? remoteMovements : (localMovements || []);
+  effectiveMovements.forEach(m => {
     if (m?.id) {
-      const ex = movementsMap.get(m.id);
-      movementsMap.set(m.id, { 
-        ...ex, 
-        ...m, 
-        bank_account_id: ex?.bank_account_id || m.bank_account_id, 
-        bank_account_name: ex?.bank_account_name || m.bank_account_name 
+      const localEx = (localMovements || []).find(lm => lm?.id === m.id);
+      movementsMap.set(m.id, {
+        ...m,
+        bank_account_id: m.bank_account_id || localEx?.bank_account_id,
+        bank_account_name: m.bank_account_name || localEx?.bank_account_name
       });
     }
   });
@@ -198,9 +197,31 @@ export const fetchAllBankTransactions = async (): Promise<BankTransaction[]> => 
     if (seenIds.has(txId)) return;
 
     // Si este movimiento de caja es un espejo de un movimiento bancario manual (creado por createDirectBankTransaction),
-    // no duplicarlo en la lista bancaria ya que ya está incluido desde manualTxs
-    if ((m.concept || '').startsWith('[Banco: ')) {
-      return;
+    // omitirlo SOLO si ya existe un equivalente en manualTxs (localStorage de esta PC).
+    // Si fue creado en otra PC y viene de Supabase, SÍ debe incluirse para mantener sincronización multi-equipo.
+    const isMirrorBankRow = (m.concept || '').startsWith('[Banco: ');
+    if (isMirrorBankRow) {
+      const mDate = (m.created_at || '').slice(0, 10);
+      const mAmt = Number(m.amount) || 0;
+      const mRef = (m.reference || '').trim().toLowerCase();
+      const existsInManual = manualTxs.some(mt => {
+        if (mt.id === m.id || mt.source_id === m.id) return true;
+        const mtDate = (mt.date || '').slice(0, 10);
+        const mtAmt = Number(mt.amount) || 0;
+        const mtRef = (mt.reference || '').trim().toLowerCase();
+        const sameAmtAndType = mt.type === m.type && Math.abs(mtAmt - mAmt) < 0.01;
+        if (!sameAmtAndType) return false;
+        if (mRef && mtRef && mRef === mtRef) return true;
+        return mtDate === mDate && (
+          !m.bank_account_name ||
+          !mt.bank_account_name ||
+          mt.bank_account_name.toLowerCase().includes(m.bank_account_name.toLowerCase()) ||
+          m.bank_account_name.toLowerCase().includes(mt.bank_account_name.toLowerCase())
+        );
+      });
+      if (existsInManual) {
+        return;
+      }
     }
 
     // Si el movimiento de caja hace referencia explícita a una factura específica, verificar si esa factura sigue existiendo
@@ -253,6 +274,11 @@ export const fetchAllBankTransactions = async (): Promise<BankTransaction[]> => 
       }
 
       const isCard = pm.includes('tarjeta');
+      const cleanedBankConcept = (m.concept || '')
+        .replace(/^\[Banco:\s*[^\]]+\]\s*/i, '')
+        .replace(/\[Banco Empresarial\]/gi, '')
+        .replace(/\s*\)\s*$/, '')
+        .trim();
 
       aggregated.push({
         id: txId,
@@ -260,7 +286,7 @@ export const fetchAllBankTransactions = async (): Promise<BankTransaction[]> => 
         bank_account_name: bankName,
         type: m.type === 'Ingreso' ? 'Ingreso' : 'Egreso',
         amount: Number(m.amount) || 0,
-        concept: m.concept || (m.type === 'Ingreso' ? (isCard ? 'Cobro con Tarjeta' : 'Depósito Bancario') : (isCard ? 'Pago con Tarjeta' : 'Retiro Bancario')),
+        concept: cleanedBankConcept || (m.type === 'Ingreso' ? (isCard ? 'Cobro con Tarjeta' : 'Depósito Bancario') : (isCard ? 'Pago con Tarjeta' : 'Retiro Bancario')),
         reference: m.reference || undefined,
         payment_method: isCard ? 'Tarjeta' : 'Transferencia',
         category: isCard 
