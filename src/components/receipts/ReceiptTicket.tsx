@@ -174,6 +174,30 @@ export const ReceiptTicket = ({
               </div>
             </div>
           </div>
+
+          {/* Forma / Tipo de Pago */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-4 items-center">
+            <div className="sm:col-span-3">
+              <span className="text-xs font-bold text-zinc-500 uppercase tracking-wider block">
+                Forma de pago:
+              </span>
+            </div>
+            <div className="sm:col-span-9">
+              <div
+                className="w-full px-3.5 py-2 rounded-lg flex flex-wrap items-center justify-between gap-2 border"
+                style={{ backgroundColor: '#f8fafc', borderColor: '#cbd5e1', minHeight: '34px' }}
+              >
+                <span className="font-black text-zinc-900 uppercase tracking-wider text-xs">
+                  {receipt.paymentMethod || 'Efectivo'}
+                </span>
+                {receipt.paymentReference && (
+                  <span className="font-mono text-[11px] font-bold text-zinc-600">
+                    Ref: {receipt.paymentReference}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* Pie de Recibo: Total y Bloque de Firma Profesional */}

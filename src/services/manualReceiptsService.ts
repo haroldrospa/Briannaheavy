@@ -9,6 +9,8 @@ export interface ManualReceipt {
   amount: number; // RD$
   amountWords: string; // "La suma de:"
   concept: string; // "Por concepto de:"
+  paymentMethod?: 'Efectivo' | 'Transferencia' | 'Tarjeta' | 'Cheque' | string; // Forma / Tipo de pago
+  paymentReference?: string; // Referencia opcional (No. transferencia, cheque, banco, etc.)
   signature?: string; // "Firma"
   headerTag?: string; // e.g. "★ STAR Premium" o "Brianna Heavy Equipment"
   registerInCash?: boolean; // Registrar como ingreso en caja
@@ -87,16 +89,16 @@ export const createManualReceipt = async (data: Omit<ManualReceipt, 'id' | 'crea
     }
   }
 
-  // Si se marcó para registrar en caja, crear el movimiento de ingreso
+  // Si se marcó para registrar en caja, crear el movimiento correspondiente
   if (data.registerInCash && data.amount > 0) {
     try {
       await createCashMovement({
-        type: 'Ingreso',
+        type: data.recipientType === 'deliveredTo' ? 'Egreso' : 'Ingreso',
         amount: data.amount,
         concept: `Recibo #${newReceipt.receiptNumber} - ${newReceipt.concept}${newReceipt.receivedFrom ? ` (${newReceipt.receivedFrom})` : ''}`,
         customer_name: newReceipt.receivedFrom,
-        payment_method: 'Efectivo',
-        reference: `REC-${newReceipt.receiptNumber}`
+        payment_method: newReceipt.paymentMethod || 'Efectivo',
+        reference: newReceipt.paymentReference?.trim() || `REC-${newReceipt.receiptNumber}`
       });
     } catch (err) {
       console.warn('No se pudo registrar automáticamente en movimientos de caja:', err);

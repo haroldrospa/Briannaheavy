@@ -43,6 +43,8 @@ export default function Receipts() {
   const [amount, setAmount] = useState<string>('');
   const [amountWords, setAmountWords] = useState<string>('');
   const [concept, setConcept] = useState<string>('');
+  const [paymentMethod, setPaymentMethod] = useState<'Efectivo' | 'Transferencia' | 'Tarjeta' | 'Cheque'>('Efectivo');
+  const [paymentReference, setPaymentReference] = useState<string>('');
   const [signature, setSignature] = useState<string>('');
   const [headerTag, setHeaderTag] = useState<string>('RECIBO');
   const [registerInCash, setRegisterInCash] = useState<boolean>(false);
@@ -98,11 +100,13 @@ export default function Receipts() {
       amount: num,
       amountWords: amountWords || (num > 0 ? numeroALetras(num) : ''),
       concept: concept || '',
+      paymentMethod,
+      paymentReference: paymentReference.trim() || undefined,
       signature: signature || '',
       headerTag: headerTag || 'RECIBO',
       registerInCash
     };
-  }, [receiptNumber, date, recipientType, receivedFrom, amount, amountWords, concept, signature, headerTag, registerInCash]);
+  }, [receiptNumber, date, recipientType, receivedFrom, amount, amountWords, concept, paymentMethod, paymentReference, signature, headerTag, registerInCash]);
 
   // Reset form to emit next receipt
   const handleResetForm = () => {
@@ -113,6 +117,8 @@ export default function Receipts() {
     setAmount('');
     setAmountWords('');
     setConcept('');
+    setPaymentMethod('Efectivo');
+    setPaymentReference('');
     setStatusMessage(null);
   };
 
@@ -137,6 +143,8 @@ export default function Receipts() {
         amount: numAmount,
         amountWords: amountWords || numeroALetras(numAmount),
         concept: concept.trim() || 'Concepto no especificado',
+        paymentMethod,
+        paymentReference: paymentReference.trim() || undefined,
         signature: signature.trim(),
         headerTag,
         registerInCash
@@ -196,6 +204,8 @@ export default function Receipts() {
       setAmount('');
       setAmountWords('');
       setConcept('');
+      setPaymentMethod('Efectivo');
+      setPaymentReference('');
     }
   };
 
@@ -220,6 +230,8 @@ export default function Receipts() {
       r.receiptNumber.toLowerCase().includes(term) ||
       r.receivedFrom.toLowerCase().includes(term) ||
       r.concept.toLowerCase().includes(term) ||
+      (r.paymentMethod && r.paymentMethod.toLowerCase().includes(term)) ||
+      (r.paymentReference && r.paymentReference.toLowerCase().includes(term)) ||
       (r.amount && r.amount.toString().includes(term))
     );
   }, [receipts, searchTerm]);
@@ -432,6 +444,50 @@ export default function Receipts() {
                 </div>
               </div>
 
+              {/* Tipo de Pago / Forma de Pago */}
+              <div className="space-y-2">
+                <label className="block text-xs font-black text-zinc-700 dark:text-zinc-300">
+                  Tipo de Pago:
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {(['Efectivo', 'Transferencia', 'Tarjeta', 'Cheque'] as const).map(method => {
+                    const isActive = paymentMethod === method;
+                    return (
+                      <button
+                        key={method}
+                        type="button"
+                        onClick={() => {
+                          setPaymentMethod(method);
+                          if (method === 'Efectivo') setPaymentReference('');
+                        }}
+                        className={`px-2.5 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                          isActive
+                            ? 'bg-[#103778] border-[#103778] text-white shadow-xs'
+                            : 'bg-zinc-50 dark:bg-zinc-800/60 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                        }`}
+                      >
+                        {method}
+                      </button>
+                    );
+                  })}
+                </div>
+                {paymentMethod !== 'Efectivo' && (
+                  <input
+                    type="text"
+                    value={paymentReference}
+                    onChange={e => setPaymentReference(e.target.value)}
+                    className="w-full text-xs font-semibold bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 rounded-xl px-3 py-2 focus:ring-2 focus:ring-[#ED1C24] outline-none"
+                    placeholder={
+                      paymentMethod === 'Cheque'
+                        ? 'No. de Cheque / Banco (opcional)'
+                        : paymentMethod === 'Transferencia'
+                          ? 'No. de Referencia / Banco (opcional)'
+                          : 'Últimos 4 dígitos / Autorización (opcional)'
+                    }
+                  />
+                )}
+              </div>
+
               {/* La suma de (En Letras) */}
               <div>
                 <label className="block text-xs font-black text-zinc-700 dark:text-zinc-300 mb-1 flex items-center justify-between">
@@ -528,7 +584,7 @@ export default function Receipts() {
                     className="rounded text-[#ED1C24] focus:ring-[#ED1C24]"
                   />
                   <span className="text-xs font-bold text-zinc-600 dark:text-zinc-400">
-                    Registrar automáticamente en flujo de caja como ingreso
+                    Registrar automáticamente en flujo de caja como {recipientType === 'deliveredTo' ? 'egreso' : 'ingreso'} ({paymentMethod})
                   </span>
                 </label>
               </div>
@@ -597,6 +653,8 @@ export default function Receipts() {
                         amount: currentDraftReceipt.amount || 0,
                         amountWords: currentDraftReceipt.amountWords || '',
                         concept: currentDraftReceipt.concept || '',
+                        paymentMethod: currentDraftReceipt.paymentMethod || 'Efectivo',
+                        paymentReference: currentDraftReceipt.paymentReference,
                         signature: currentDraftReceipt.signature || '',
                         headerTag: currentDraftReceipt.headerTag || 'RECIBO',
                         createdAt: new Date().toISOString()
@@ -645,6 +703,7 @@ export default function Receipts() {
                     <th className="py-2.5 px-3">Fecha</th>
                     <th className="py-2.5 px-3">Persona / Entidad</th>
                     <th className="py-2.5 px-3">Concepto</th>
+                    <th className="py-2.5 px-3">Tipo de Pago</th>
                     <th className="py-2.5 px-3 text-right">Monto (RD$)</th>
                     <th className="py-2.5 px-3 text-center">Acciones</th>
                   </tr>
@@ -652,7 +711,7 @@ export default function Receipts() {
                 <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
                   {filteredReceipts.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-zinc-400">
+                      <td colSpan={7} className="py-8 text-center text-zinc-400">
                         No hay recibos registrados aún.
                       </td>
                     </tr>
@@ -680,6 +739,16 @@ export default function Receipts() {
                         <td className="py-2.5 px-3 text-zinc-600 dark:text-zinc-400 max-w-xs truncate">
                           {r.concept}
                         </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
+                            {r.paymentMethod || 'Efectivo'}
+                          </span>
+                          {r.paymentReference && (
+                            <span className="block text-[10px] font-mono text-zinc-400 mt-0.5 truncate max-w-[120px]">
+                              Ref: {r.paymentReference}
+                            </span>
+                          )}
+                        </td>
                         <td className="py-2.5 px-3 font-mono font-black text-right text-[#103778] dark:text-blue-400">
                           RD$ {Number(r.amount).toLocaleString('es-DO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </td>
@@ -703,6 +772,8 @@ export default function Receipts() {
                                 setAmount(String(r.amount));
                                 setAmountWords(r.amountWords);
                                 setConcept(r.concept);
+                                setPaymentMethod((r.paymentMethod as 'Efectivo' | 'Transferencia' | 'Tarjeta' | 'Cheque') || 'Efectivo');
+                                setPaymentReference(r.paymentReference || '');
                                 setSignature(r.signature || '');
                                 setActiveTab('create');
                               }}
